@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <style>
+            body {
+                background-color: #faacf7;
+            }
+        </style>
+    </head>
+<html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mandelbrot renderering webpage</title>
+
+
+<p><label>Service UUID <input id="service" size="38" value="a5000001-7f3d-4d25-8b37-6a9e0c421000"></label></p>
+<p><label>Notify characteristic UUID <input id="characteristic" size="38" value="a5000002-7f3d-4d25-8b37-6a9e0c421000"></label></p>
+<button id="connect" type="button">Connect</button>
+<button id="disconnect" type="button" disabled>Disconnect</button>
+<p id="status" role="status">Disconnected</p>
+<canvas id="display" width="500" height="500" style="border: 1px solid black" aria-label="500 by 500 Bluetooth graphics display"></canvas>
+<p>Built for <a href=github.com/zmalkani/mcu-cluster>zmalkani's</a> mandelbrot renderer powered by 6x CH32V003 MCUs ($0.14 per mcu btw.)</p>
+
+
+<script>
+const connectButton = document.getElementById('connect');
+const disconnectButton = document.getElementById('disconnect');
+const status = document.getElementById('status');
+const serviceInput = document.getElementById('service');
+const characteristicInput = document.getElementById('characteristic');
+const context = document.getElementById('display').getContext('2d');
+const frame = context.createImageData(500, 500);
+const frameBytes = 500 * 500 * 2;
+let device, characteristic;
+let nextOffset = 0;
+let receiving = false;
+let frames = 0;
+
+for (let i = 3; i < frame.data.length; i += 4) frame.data[i] = 255;
+context.putImageData(frame, 0, 0);
+
+function receive(event) {
+  const packet = event.target.value;
+  // Header plus at least one complete 16-bit pixel.
+  if (packet.byteLength < 6 || (packet.byteLength - 4) % 2 !== 0) {
+    receiving = false;
+    status.textContent = 'Invalid packet. Waiting for a new frame.';
+    return;
+  }
+
+  const offset = packet.getUint32(0, true);
+  const length = packet.byteLength - 4;
+  if (offset === 0) {
+    nextOffset = 0;
+    receiving = true;
+  }
+  if (!receiving) return;
+  if (offset !== nextOffset || offset + length > frameBytes) {
+    receiving = false;
+    status.textContent = 'Incomplete frame. Waiting for a new frame.';
+    return;
+  }
+
+  for (let i = 0; i < length; i += 2) {
+    const pixel = packet.getUint16(4 + i, true);
+    const destination = (offset + i) * 2;
+    frame.data[destination] = Math.round(((pixel >> 11) & 31) * 255 / 31);
+    frame.data[destination + 1] = Math.round(((pixel >> 5) & 63) * 255 / 63);
+    frame.data[destination + 2] = Math.round((pixel & 31) * 255 / 31);
+  }
+
+  nextOffset += length;
+  if (nextOffset === frameBytes) {
+    context.putImageData(frame, 0, 0);
+    receiving = false;
+    status.textContent = `Connected — ${++frames} frame(s) displayed`;
+  } else {
+    status.textContent = `Receiving frame: ${nextOffset} / ${frameBytes} bytes`;
+  }
+}
+
+function cleanup() {
+  if (characteristic) characteristic.removeEventListener('characteristicvaluechanged', receive);
+  if (device) {
+    device.removeEventListener('gattserverdisconnected', disconnected);
+    if (device.gatt.connected) device.gatt.disconnect();
+  }
+  device = characteristic = undefined;
+  receiving = false;
+  nextOffset = 0;
+  connectButton.disabled = false;
+  disconnectButton.disabled = true;
+  serviceInput.disabled = characteristicInput.disabled = false;
+}
+
+function disconnected() {
+  cleanup();
+  status.textContent = 'Disconnected';
+}
+
+connectButton.onclick = async () => {
+  connectButton.disabled = true;
+  serviceInput.disabled = characteristicInput.disabled = true;
+  status.textContent = 'Connecting…';
+  try {
+    const serviceUUID = serviceInput.value.trim().toLowerCase();
+    const characteristicUUID = characteristicInput.value.trim().toLowerCase();
+    device = await navigator.bluetooth.requestDevice({
+      acceptAllDevices: true,
+      optionalServices: [serviceUUID]
+    });
+    device.addEventListener('gattserverdisconnected', disconnected);
+    const server = await device.gatt.connect();
+    const service = await server.getPrimaryService(serviceUUID);
+    characteristic = await service.getCharacteristic(characteristicUUID);
+    characteristic.addEventListener('characteristicvaluechanged', receive);
+    frames = 0;
+    await characteristic.startNotifications();
+    disconnectButton.disabled = false;
+    status.textContent = 'Connected. Waiting for a frame…';
+  } catch (error) {
+    cleanup();
+    status.textContent = `Connection failed: ${error.message}`;
+  }
+};
+
+disconnectButton.onclick = disconnected;
+
+if (!window.isSecureContext || !navigator.bluetooth) {
+  connectButton.disabled = true;
+  status.textContent = 'Web Bluetooth requires a supported browser and HTTPS or localhost.';
+}
+</script>
+</html>
