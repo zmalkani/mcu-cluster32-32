@@ -2,13 +2,16 @@
 
 void setup()
 {
-    pinMode(PD3, OUTPUT);
+    pinMode(PD4, OUTPUT);
+    pinMode(PD5, OUTPUT);
 }
 
 void loop()
 {
-    digitalWrite(PD3, HIGH);
+    digitalWrite(PD4, HIGH);
+    digitalWrite(PD5, LOW);
     delay(500);
-    digitalWrite(PD3, LOW);
+    digitalWrite(PD4, LOW);
+    digitalWrite(PD5, HIGH);
     delay(500);
 }
