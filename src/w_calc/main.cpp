@@ -48,11 +48,9 @@ bool sendByte(uint8_t outgoing) {
     if (!selected()) {
         return false;
     }
-    digitalWrite(USER, HIGH);
     SPI_I2S_SendData(SPI1, outgoing);
     uint8_t unused;
     return receiveByte(unused);
-    digitalWrite(USER, LOW);
 }
 
 void handleRequest() {
@@ -62,6 +60,7 @@ void handleRequest() {
     }
 
     // The ESP32 sends two little-endian floats: base, then exponent.
+    digitalWrite(USER, HIGH);
     float operands[2];
     auto* request = reinterpret_cast<uint8_t*>(operands);
     for (size_t i = 0; i < sizeof(operands); ++i) {
@@ -80,6 +79,9 @@ void handleRequest() {
             return;
         }
     }
+
+    delay(5);
+    digitalWrite(USER, LOW);
 }
 }  // namespace
 
